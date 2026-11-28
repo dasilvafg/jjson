@@ -172,8 +172,14 @@ public class XML {
                 && cp != 0xA
                 && cp != 0xD
             ) || !(
-                // valid the range of acceptable characters that aren't control
-                (cp >= 0x20 && cp <= 0xD7FF)
+                // Valid character range per W3C XML 1.0 spec:
+                // #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]
+                // Previously omitted #x9/#xA/#xD, causing unescape("&#10;") etc.
+                // to reject valid LF/TAB/CR as illegal (see #1059)
+                cp == 0x9
+                || cp == 0xA
+                || cp == 0xD
+                || (cp >= 0x20 && cp <= 0xD7FF)
                 || (cp >= 0xE000 && cp <= 0xFFFD)
                 || (cp >= 0x10000 && cp <= 0x10FFFF)
             )
@@ -619,14 +625,30 @@ public class XML {
 
     /**
      * This method is the same as {@link JSONObject#stringToValue(String)}.
-     *
-     * @param string String to convert
+     * Warning! stringToValue(String) uses the default max number length. If you want to override it,
+     * use a suitable initialized XMLParserConfiguration and the method: stringToValue(String, XMLParserConfiguration).
+     * @param str String to convert
      * @return JSON value of this string or the string
      */
     // To maintain compatibility with the Android API, this method is a direct copy of
     // the one in JSONObject. Changes made here should be reflected there.
     // This method should not make calls out of the XML object.
-    public static Object stringToValue(String string) {
+    public static Object stringToValue(String str) {
+        return stringToValue(str, new XMLParserConfiguration());
+    }
+
+    /**
+     * This method is the same as {@link JSONObject#stringToValue(String)}.
+     *
+     * @param string String to convert
+     * @param xmlParserConfiguration the XML parser config object
+     * @return JSON value of this string or the string. If the string represents a number that is too large,
+     * a string will be returned.
+     */
+    // To maintain compatibility with the Android API, this method is a direct copy of
+    // the one in JSONObject. Changes made here should be reflected there.
+    // This method should not make calls out of the XML object.
+    public static Object stringToValue(String string, XMLParserConfiguration xmlParserConfiguration) {
         if ("".equals(string)) {
             return string;
         }
@@ -650,7 +672,13 @@ public class XML {
         char initial = string.charAt(0);
         if ((initial >= '0' && initial <= '9') || initial == '-') {
             try {
-                return stringToNumber(string);
+                // user declines max number checking
+                if (xmlParserConfiguration.getMaxNumberLength() == ParserConfiguration.UNDEFINED_MAXIMUM_NUMBER_LENGTH) {
+                    return stringToNumber(string);
+                }
+                if(string.length() <= xmlParserConfiguration.getMaxNumberLength()) {
+                	return stringToNumber(string);
+                }
             } catch (Exception ignore) {
             }
         }
